@@ -1,6 +1,6 @@
 # Studio captures · 0.1.1.dev0
 
-These images show the current local source Studio, captured with headless Chrome 157 at 1280 × 800 and 390 × 844 CSS pixels. To reproduce, start `python -m photonsmith studio --port 0`, open its loopback URL, select **1550 nm · refined +1**, and select **Simulate**. The displayed target-order efficiency was 93.6%, transmitted power 96.4%, and power balance 1.00000. The separate 76.5% ML estimate is a surrogate prediction, not the simulated result.
+These images show the recorded Studio before the all-channel validation panel, captured with headless Chrome 157 at 1280 × 800 and 390 × 844 CSS pixels. To reproduce, start `python -m photonsmith studio --port 0`, open its loopback URL, select **1550 nm · refined +1**, and select **Simulate**. The displayed target-order efficiency was 93.6%, transmitted power 96.4%, and power balance 1.00000. The separate 76.5% ML estimate is a surrogate prediction, not the simulated result.
 
 - [Desktop capture](studio-0.1.1-dev.png): SHA-256 `21e90765f060d9a343631aa96bacbd843e926bc43bbf323dee34df7462c450f3`.
 - [Phone-width capture](studio-phone-0.1.1-dev.png): SHA-256 `069923df6db24ba9cfb9e17f367a5a1bc9efa40a15500d4309198c7c578c4a74`.

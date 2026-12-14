@@ -36,3 +36,15 @@ def admission_metadata():
     return {"status": "accepted", "relative_residual_max": MAX_RELATIVE_RESIDUAL,
             "lossless_power_error_max": MAX_POWER_ERROR,
             "scope": "finite algebraic solve and energy screen; not a convergence or physical-accuracy certificate"}
+
+
+def plain(value):
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    return value

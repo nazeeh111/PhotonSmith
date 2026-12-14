@@ -17,6 +17,13 @@ def configuration_body(body):
         body = body['configuration']
         if not isinstance(body, dict):
             raise ValueError('configuration must be a JSON object.')
+    if "primary_efficiency" in body and "spectral_convergence" in body and "params" not in body:
+        raise ValueError("This older validation report lacks a design. Use the original configuration.")
+    if ("forward_evaluations" in body and "history" in body
+            and (not {"params", "material_index"} <= body.keys()
+                 or not {"min_feature", "min_lateral_bar_gap"}.intersection(body))):
+        raise ValueError("This search result lacks physical inputs. Restore the original material_index "
+                         "and min_feature or optimize again from the original configuration.")
     if 'convention' in body and body['convention'] != CONVENTION:
         raise ValueError('Only exp(-i omega t), +z incident, E_perp is supported.')
     return body

@@ -239,62 +239,71 @@ function drawGeometry() {
 }
 function clearValidation() {
   const evidence = $("validation-evidence");
+  evidence.dataset.outcome = "empty";
   evidence.querySelector(".evidence-icon").textContent = "◇";
   evidence.querySelector(".evidence-state strong").textContent =
     "No independent check for this geometry";
   evidence.querySelector(".evidence-state p").textContent =
     "Run verification after simulation or optimization.";
-  ["ind-efficiency", "ind-difference", "feature-check"].forEach(
-    (id) => ($(id).textContent = "—"),
-  );
+  for (const id of ["ind-efficiency", "ind-difference", "feature-check"])
+    $(id).textContent = "—";
+  $("power-checks").replaceChildren();
+  $("power-checks").hidden = true;
   $("validation-note").textContent =
-    "The studio distinguishes surrogate predictions, forward solves, and independent verification.";
+    "The independent check compares every propagating order and both power totals.";
 }
+
+function renderPowerChecks(checks) {
+  const labels = {spectral: "Fourier orders", grid: "Grid refinement", cross_solver: "Solvers"};
+  const list = $("power-checks");
+  list.replaceChildren();
+  list.hidden = !checks;
+  if (!checks) return;
+  for (const [key, check] of Object.entries(checks)) {
+    const item = document.createElement("li");
+    item.dataset.outcome = check.passed ? "pass" : "review";
+    const label = document.createElement("span");
+    label.textContent = `${labels[key]} · ${check.resolutions.join(" / ")}`;
+    const reading = document.createElement("span");
+    reading.textContent = `${check.observable} · ${percentagePoints(check.max_change, 4)}` +
+      ` · limit ${percentagePoints(check.tolerance, 2)}`;
+    const status = document.createElement("strong");
+    status.textContent = check.passed ? "Pass" : "Review";
+    item.append(label, reading, status);
+    list.append(item);
+  }
+}
+
 function renderValidation(v) {
-  if (!v) return;
-  if (state.result && !state.dirty) state.result.validation = v;
-  const eff =
-    v.efficiency ??
-    v.independent_efficiency ??
-    v.reference_efficiency ??
-    v.independent?.efficiency;
-  const diff =
-    v.disagreement ??
-    v.absolute_difference ??
-    v.efficiency_absolute_difference ??
-    v.efficiency_difference ??
-    v.difference ??
-    (Number.isFinite(eff) && state.result
-      ? Math.abs(eff - getEfficiency(state.result))
-      : null);
-  const valid = v.passed ?? v.verified ?? v.converged;
+  if (!v || state.dirty || !state.result) return;
+  state.result.validation = v;
   const evidence = $("validation-evidence");
-  evidence.querySelector(".evidence-icon").textContent =
-    valid === true ? "✓" : valid === false ? "!" : "◇";
-  evidence.querySelector(".evidence-state strong").textContent =
-    valid === true
-      ? "Independent check passed"
-      : valid === false
-        ? "Independent check needs attention"
-        : "Independent solve recorded";
+  const current = !!v.power_checks;
+  const passed = v.passed === true;
+  evidence.dataset.outcome = current ? (passed ? "pass" : "review") : "recorded";
+  evidence.querySelector(".evidence-icon").textContent = current ? (passed ? "✓" : "!") : "◇";
+  evidence.querySelector(".evidence-state strong").textContent = current
+    ? (passed ? "All numerical checks passed" : "Refinement needs attention")
+    : "Recorded target-order check";
   evidence.querySelector(".evidence-state p").textContent =
-    v.solver ?? v.method ?? "Independent full-wave formulation";
-  $("ind-efficiency").textContent = percent(eff);
-  $("ind-difference").textContent = percentagePoints(diff);
+    v.solver || "Independent real-space finite differences";
+  $("ind-efficiency").textContent = percent(v.independent_efficiency, 3);
+  $("ind-difference").textContent = percentagePoints(v.efficiency_absolute_difference, 4);
   const min = Math.min(
     ...state.params.slice(0, 3).flatMap((w) => [w * 2.4, (1 - w) * 2.4]),
   );
-  $("feature-check").textContent =
-    min + 1e-8 >= state.min_feature
-      ? "Pass · " + number(min, 2) + " µm"
-      : "Below minimum";
-  $("validation-note").textContent =
-    (v.spectral_convergence?.length && v.grid_convergence?.length
-      ? "Disagreement compares the refined Fourier solve with the finest independent grid. "
-      : "") +
-    (v.note ??
-      v.message ??
-      "Agreement is limited to this 2D model and the stated numerical settings. See exported evidence for the full check.");
+  $("feature-check").textContent = min + 1e-8 >= state.min_feature
+    ? "Pass · " + number(min, 2) + " µm" : "Below minimum";
+  renderPowerChecks(v.power_checks);
+  const field = Number.isFinite(v.complex_field_relative_l2)
+    ? `Relative field error ${percent(v.complex_field_relative_l2, 3)}. ` : "";
+  const recovery = !passed && current
+    ? "Review " + v.failed_checks.join(", ").replaceAll("_", " ") +
+      ". Check finer resolutions before relying on this design. " : "";
+  $("validation-note").textContent = current
+    ? recovery + field + "Each row shows the largest power change in percentage points. " +
+      "T and R denote transmitted and reflected orders. " + v.note
+    : "The recorded check covers the selected order. Verify this design to compare all orders and power totals.";
 }
 function setFieldCaption() {
   const view = state.view;
@@ -325,7 +334,8 @@ function setFieldCaption() {
         : "1";
 }
 function renderResult(result) {
-  state.result = result;
+  // Keep the archived sample separate from a current validation or retry.
+  state.result = { ...result };
   state.dirty = false;
   document.querySelector(".metrics").classList.remove("stale");
   document.querySelector(".chart-grid").classList.remove("stale");
@@ -396,6 +406,10 @@ async function run(action) {
     optimize: "Searching geometry space…",
     validate: "Independent Maxwell check…",
   };
+  if (action === "validate") {
+    delete state.result.validation;
+    clearValidation();
+  }
   setBusy(true, labels[action]);
   try {
     const args = payload();
@@ -407,9 +421,9 @@ async function run(action) {
     if (action === "validate") {
       renderValidation(result.validation ?? result);
       setBusy(false);
-      notice(
-        "Independent verification finished. Review the measured agreement below.",
-      );
+      notice(result.passed
+        ? "Every propagating order and both power totals passed the sampled checks."
+        : "Refinement needs attention. Review the limiting orders below.");
     } else {
       renderResult(result);
       notice(

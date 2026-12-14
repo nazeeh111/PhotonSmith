@@ -49,6 +49,8 @@ def _run(argv=None):
             command.add_argument('--backend', choices=['legacy', 'stable'], default='legacy',
                                  help='Legacy (default) or experimental stable, without interior fields')
         elif name == 'validate':
+            command.add_argument('--final-harmonics', type=int, choices=range(7, 16),
+                                 help='Explicit final Fourier order for validation, for example 13 after a low-order search')
             command.add_argument('--fine', action='store_true', help='Use a 128×181 independent grid and compare complex fields')
         elif name == 'converge':
             command.add_argument('--backend', choices=['legacy', 'stable'], default='stable')
@@ -78,13 +80,16 @@ def _run(argv=None):
             print(f'Independent comparison meets tolerance: {comparison["meets_comparison_tolerance"]}')
         return
     cfg = parse_config(raw)
+    if args.action != "validate" and "independent" in raw:
+        parse_fine(raw)
     if args.action == "simulate":
         result = public_simulation(**cfg, harmonics=parse_harmonics(raw))
     elif args.action == "validate":
-        result = validate_design(
-            **{k: v for k, v in cfg.items() if k != "min_feature"},
-            fine=parse_fine(raw, args.fine), harmonics=parse_harmonics(raw, default=13, minimum=7)
-        )
+        saved_order = parse_harmonics(raw, default=13)
+        final_order = args.final_harmonics or saved_order
+        if final_order < 7:
+            raise ValueError("Validation requires M7 or higher. Supply --final-harmonics 13 to refine a low-order result.")
+        result = validate_design(**cfg, fine=parse_fine(raw, args.fine), harmonics=final_order)
     else:
         harmonics = parse_harmonics(raw, default=5)
         path = asset_root() / "experiments" / "surrogate.npz"
@@ -94,8 +99,17 @@ def _run(argv=None):
             model=Surrogate(path) if args.method == "surrogate" else None,
             harmonics=harmonics
         )
+    result["source_configuration_sha256"] = hashlib.sha256(raw_bytes).hexdigest()
+    if args.action != "validate" and "independent" in raw:
+        result["independent"] = raw["independent"]
     _publish_result(args.output, json.dumps(result, indent=2, allow_nan=False))
     print(f"Saved {args.action} result to {args.output}")
+    if "power_checks" in result:
+        print("All-channel checks passed" if result["passed"] else "Review " + ", ".join(result["failed_checks"]))
+        for name, check in result["power_checks"].items():
+            print(f"{name}  {check['observable']}  {check['max_change']:.6g}  limit {check['tolerance']:.6g}")
+        if not result["passed"]:
+            print("Inspect the limiting orders, then try a finer Fourier basis or grid for the same geometry.")
 
 
 def main(argv=None):

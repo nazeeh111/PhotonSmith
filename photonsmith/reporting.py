@@ -1,21 +1,11 @@
 """JSON-safe public simulation data and independent verification."""
 
 import numpy as np
-from .physics import solve
-from .independent import solve_fdfd
+from .physics import DEFAULTS, solve
+from .quality import plain, require_finite
+from .convergence import fourier_samples, grid_samples, power_check
+from .configuration import parse_config
 from .design import geometry_audit
-
-
-def plain(value):
-    if isinstance(value, dict):
-        return {k: plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [plain(v) for v in value]
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    return value
 
 
 def efficiency(result, order):
@@ -41,7 +31,8 @@ def public_simulation(
         material_index=material_index,
     )
     out = dict(
-        params=list(params),
+        params=list(params), harmonics=harmonics,
+        period=DEFAULTS["period"], layer_height=DEFAULTS["layer_height"],
         wavelength=wavelength,
         target_order=target_order,
         material_index=material_index,
@@ -86,92 +77,69 @@ def public_simulation(
     return plain(out)
 
 
-def validate_design(params, wavelength=1.55, target_order=1, material_index=2.0, fine=False, harmonics=13):
+def validate_design(params, wavelength=1.55, target_order=1, material_index=2.0,
+                    fine=False, harmonics=13, min_feature=0.36):
+    """Check each physical power channel, retaining legacy target diagnostics."""
     if type(harmonics) is not int or not 7 <= harmonics <= 15:
         raise ValueError('Validation requires an integer final harmonic order from 7 to 15.')
+    if type(fine) is not bool:
+        raise ValueError('Choose a Boolean fine-grid flag.')
+    settings = parse_config(dict(params=params, wavelength=wavelength, target_order=target_order,
+                                 material_index=material_index, min_feature=min_feature))
+    geometry = dict(params=settings["params"], wavelength=wavelength, material_index=material_index,
+                    period=DEFAULTS["period"], layer_height=DEFAULTS["layer_height"])
     orders = list(range(3, harmonics + 1, 2))
     if orders[-1] != harmonics:
         orders.append(harmonics)
-    resolutions = (
-        [(32, 15), (64, 30), (96, 45), (128, 60)] if fine else [(32, 15), (64, 30), (96, 45)]
-    )
-    spectral = []
-    for m in orders:
-        r = solve(params, wavelength, m, material_index=material_index)
-        spectral.append(
-            dict(
-                harmonics=m,
-                efficiency=efficiency(r, target_order),
-                balance=r["power_balance"],
-                residual=r["residual"],
-            )
-        )
-    independent = []
-    for nx, nz in resolutions:
-        r = solve_fdfd(
-            params,
-            wavelength,
-            nx=nx,
-            steps_per_layer=nz,
-            fields=bool(fine and nx == 128),
-            material_index=material_index,
-        )
-        independent.append(
-            dict(
-                nx=nx,
-                steps_per_layer=nz,
-                efficiency=efficiency(r, target_order),
-                transmission=r["total_T"],
-                reflection=r["total_R"],
-                balance=r["power_balance"],
-                residual=r["residual"],
-            )
-        )
+    spectral, primary_field = fourier_samples(geometry, orders, target_order, "legacy", field=fine)
+    labels = spectral[-1]["propagating_orders"]
+    independent, grid_field = grid_samples(geometry, labels, fine=fine)
+    target_index = int(np.flatnonzero(labels == target_order)[0])
+    for row in independent:
+        row["efficiency"] = float(row["T"][target_index])
+
+    criteria = dict(cross_solver_abs_max=0.015, spectral_last_three_range_max=0.003,
+                    grid_delta_max=0.005, balance_error_max=1e-6, primary_residual_max=1e-8)
+    checks = {
+        "spectral": power_check(spectral[-3:], labels, criteria["spectral_last_three_range_max"]),
+        "grid": power_check(independent[-2:], labels, criteria["grid_delta_max"]),
+        "cross_solver": power_check([spectral[-1], independent[-1]], labels, criteria["cross_solver_abs_max"]),
+    }
+    failed = [name for name, check in checks.items() if not check["passed"]]
+    primary, grid = spectral[-1], independent[-1]
+    if max(grid["outside_continuum_T"], grid["outside_continuum_R"]) >= criteria["cross_solver_abs_max"]:
+        failed.append("outside_continuum")
+    if max(abs(r["balance"] - 1) for r in (primary, grid)) >= criteria["balance_error_max"]:
+        failed.append("balance")
+    if primary["residual"] >= criteria["primary_residual_max"]:
+        failed.append("residual")
+
     spectral_delta = float(np.ptp([s["efficiency"] for s in spectral[-3:]]))
-    grid_delta = abs(independent[-1]["efficiency"] - independent[-2]["efficiency"])
-    cross = abs(independent[-1]["efficiency"] - spectral[-1]["efficiency"])
+    grid_delta = abs(grid["efficiency"] - independent[-2]["efficiency"])
+    cross = abs(grid["efficiency"] - primary["efficiency"])
+    config = dict(geometry, target_order=target_order, min_feature=min_feature, harmonics=harmonics,
+                  independent=dict(nx=grid["nx"], steps_per_layer=grid["steps_per_layer"]))
     result = dict(
-        spectral_convergence=spectral,
-        final_harmonics=harmonics,
-        grid_convergence=independent,
-        primary_efficiency=spectral[-1]["efficiency"],
-        independent_efficiency=independent[-1]["efficiency"],
-        efficiency_absolute_difference=cross,
-        spectral_last_delta=spectral_delta,
-        grid_last_delta=grid_delta,
-        passed=bool(
-            cross < 0.015
-            and spectral_delta < 0.003
-            and grid_delta < 0.005
-            and abs(independent[-1]["balance"] - 1) < 1e-6
-            and abs(spectral[-1]["balance"] - 1) < 1e-6
-            and spectral[-1]["residual"] < 1e-8
-        ),
-        criteria=dict(
-            cross_solver_abs_max=0.015,
-            spectral_last_three_range_max=0.003,
-            grid_delta_max=0.005,
-            balance_error_max=1e-6,
-            primary_residual_max=1e-8,
-        ),
-        solver="independent real-space finite differences with discrete radiation boundary",
-        note="Two scalar TE Maxwell formulations; not a 3D, Meep, fabrication, or measurement verification.",
+        schema="photonsmith-validation-v2", configuration=config, propagating_orders=labels,
+        spectral_convergence=spectral, final_harmonics=harmonics, grid_convergence=independent,
+        primary_efficiency=primary["efficiency"], independent_efficiency=grid["efficiency"],
+        efficiency_absolute_difference=cross, spectral_last_delta=spectral_delta, grid_last_delta=grid_delta,
+        target_power_passed=(cross < criteria["cross_solver_abs_max"]
+                             and spectral_delta < criteria["spectral_last_three_range_max"]
+                             and grid_delta < criteria["grid_delta_max"]),
+        criteria=criteria, power_checks=checks, failed_checks=failed,
+        solver="Independent real-space finite differences with discrete radiation boundary",
+        note="Each propagating T/R order and both totals are checked. Agreement is conditional on the "
+             "sampled resolutions of this lossless 2D TE model.",
     )
     if fine:
-        primary = solve(
-            params,
-            wavelength,
-            harmonics,
-            fields=True,
-            nx=128,
-            nz=361,
-            material_index=material_index,
-        )
-        # FDFD z spacing .005um; primary includes .45um exterior each side.
-        inside = primary["field"][90:271]
-        result["complex_field_relative_l2"] = float(
-            np.linalg.norm(inside - r["field"]) / np.linalg.norm(inside)
-        )
-        result["criteria"]["complex_field_relative_l2_max"] = 0.1
-        result["passed"] = bool(result["passed"] and result["complex_field_relative_l2"] < 0.1)
+        # Same interior nodes. The primary field includes 90 exterior steps on either side.
+        inside = primary_field[90:271]
+        difference = float(np.linalg.norm(inside - grid_field) / np.linalg.norm(inside))
+        require_finite(difference)
+        result["complex_field_relative_l2"] = difference
+        criteria["complex_field_relative_l2_max"] = 0.1
+        if difference >= criteria["complex_field_relative_l2_max"]:
+            failed.append("complex_field")
+    result["passed"] = not failed
     return plain(result)

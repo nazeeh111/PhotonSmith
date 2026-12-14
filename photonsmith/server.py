@@ -112,8 +112,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 if self.path == "/api/validate":
-                    c = {k: v for k, v in cfg.items() if k != "min_feature"}
-                    result = validate_design(**c, **validation)
+                    result = validate_design(**cfg, **validation)
                 elif self.path == "/api/simulate":
                     result = public_simulation(**cfg, harmonics=simulation_harmonics)
                     if self.model is not None and cfg["material_index"] == 2.0:
@@ -145,11 +144,10 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             k: v
                             for k, v in search.items()
-                            if k not in ("efficiency", "params", "wavelength")
+                            if k not in ("efficiency", "params", "wavelength", "harmonics")
                         }
                     )
-                    c = {k: v for k, v in cfg.items() if k != "min_feature"}
-                    result["validation"] = validate_design(**c, **validation)
+                    result["validation"] = validate_design(**cfg, **validation)
                     if self.model is not None and cfg["material_index"] == 2.0:
                         result["prediction"] = {
                             "efficiency": float(
