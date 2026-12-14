@@ -270,7 +270,13 @@ explicitly. This does not promise durability through power loss.
 
 For validation, `independent: {"nx":128,"steps_per_layer":60}` selects the existing
 fine endpoint and complex-field comparison; 96/45 selects the ordinary endpoint.
-Other endpoint grids are refused. `--fine` agrees with 128/60 and refuses a
+Both HTTP simulation and optimization preserve the requested grid in the saved
+result. Validating a saved HTTP optimization uses its attached terminal order,
+including M13 when the field was simulated at the default M9. For earlier
+optimizations with a grid only in the attached validation, the CLI recovers it
+after checking that both designs agree. Incomplete `photonsmith-validation-v2`
+reports are refused. Provide the complete original record or a separate bare
+configuration to request defaults intentionally. Other endpoint grids are refused. `--fine` agrees with 128/60 and refuses a
 conflicting 96/45 request. Command-specific flags appear only on their own CLI
 subcommand, so an irrelevant flag cannot silently do nothing. Thresholds remain
 engineering checks for this finite numerical study, not physical error bounds.

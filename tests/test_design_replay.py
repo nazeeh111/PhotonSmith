@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 from photonsmith import cli
-from photonsmith.configuration import configuration_body
+from photonsmith.configuration import configuration_body, validation_harmonics
 from photonsmith.convergence import power_check, spectral_study
 from photonsmith.physics import DEFAULT_PARAMS
 from photonsmith.reporting import validate_design
@@ -133,6 +133,7 @@ class HandlerReplayTests(unittest.TestCase):
         self.assertEqual(chosen["harmonics"], 9)
         config = chosen["validation"]["configuration"]
         self.assertEqual(config["harmonics"], 13)
+        self.assertEqual(validation_harmonics(chosen), 13)
         self.assertEqual(config["params"], chosen["params"])
         self.assertEqual(config["min_feature"], .3)
         self.assertEqual(config["material_index"], 2.1)
@@ -148,3 +149,57 @@ class HandlerReplayTests(unittest.TestCase):
         status, result = self.submit("validate", {"material_index": 1., "harmonics": 7})
         self.assertEqual(status, 200)
         self.assertTrue(result["passed"])
+
+    def test_http_field_and_optimization_preserve_fine_grid_in_actual_terminal_replay(self):
+        settings = dict(params=DEFAULT_PARAMS.tolist(), material_index=2.25, min_feature=.30,
+                        wavelength=1.425, target_order=-1, harmonics=13,
+                        independent={"nx":128, "steps_per_layer":60}, method="random", iterations=2)
+        status, chosen = self.submit("optimize", settings)
+        self.assertEqual(status, 200)
+        attached = chosen["validation"]
+        self.assertTrue(attached["passed"])
+        self.assertEqual(chosen["independent"], settings["independent"])
+        status, field = self.submit("simulate", attached["configuration"])
+        self.assertEqual(status, 200)
+        self.assertEqual(field["independent"], settings["independent"])
+        with TemporaryDirectory() as directory:
+            for name, data in (("chosen", chosen), ("field", field)):
+                source = Path(directory) / (name + ".json")
+                output = Path(directory) / (name + "-validation.json")
+                source.write_text(json.dumps(data))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cli.main(["validate", "--config", str(source), "--output", str(output)])
+                checked = json.loads(output.read_bytes())
+                for key in ("configuration", "power_checks", "complex_field_relative_l2",
+                            "independent_efficiency", "failed_checks", "passed"):
+                    self.assertEqual(checked[key], attached[key], key)
+        archived = dict(chosen)
+        del archived["independent"]
+        self.assertEqual(configuration_body(archived)["independent"], settings["independent"])
+        archived["independent"] = {"nx":96, "steps_per_layer":45}
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            configuration_body(archived)
+
+    def test_incomplete_validation_records_are_never_supplied_default_physics(self):
+        import photonsmith.configuration as config
+
+        complete = dict(params=DEFAULT_PARAMS.tolist(), material_index=2.25, min_feature=.3,
+                        wavelength=1.425, target_order=-1, harmonics=13, period=2.4, layer_height=.3,
+                        independent={"nx":128, "steps_per_layer":60})
+        self.assertEqual(config.parse_config({"wavelength":1.425})["material_index"], 2.)
+        with TemporaryDirectory() as directory, patch("photonsmith.cli.public_simulation") as solver:
+            src, out = Path(directory)/"record.json", Path(directory)/"result.json"
+            for missing in complete:
+                with self.subTest(missing=missing):
+                    record = {"schema":"photonsmith-validation-v2", "configuration":dict(complete)}
+                    del record["configuration"][missing]
+                    src.write_text(json.dumps(record))
+                    error = io.StringIO()
+                    with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as exc:
+                        cli.main(["simulate","--config",str(src),"--output",str(out)])
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn(missing, error.getvalue())
+                    self.assertFalse(out.exists())
+                    self.assertEqual(self.submit("simulate", record)[0], 400)
+            solver.assert_not_called()
+        self.assertEqual(self.submit("simulate", {"independent":None})[0], 400)

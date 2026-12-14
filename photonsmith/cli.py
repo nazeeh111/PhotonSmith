@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 from .quality import NumericalRefusal
-from .configuration import configuration_body, parse_config, parse_harmonics, parse_fine
+from .configuration import configuration_body, parse_config, parse_harmonics, parse_fine, validation_harmonics
 from .design import optimize
 from .reporting import public_simulation, validate_design
 from .surrogate import Surrogate
@@ -85,7 +85,7 @@ def _run(argv=None):
     if args.action == "simulate":
         result = public_simulation(**cfg, harmonics=parse_harmonics(raw))
     elif args.action == "validate":
-        saved_order = parse_harmonics(raw, default=13)
+        saved_order = validation_harmonics(raw)
         final_order = args.final_harmonics or saved_order
         if final_order < 7:
             raise ValueError("Validation requires M7 or higher. Supply --final-harmonics 13 to refine a low-order result.")
