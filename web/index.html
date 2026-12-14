@@ -332,17 +332,17 @@
             <section class="verification-panel">
               <div class="verification-intro">
                 <p class="eyebrow">INDEPENDENT VALIDATION</p>
-                <h2>Prediction meets physics.</h2>
+                <h2>Which orders agree?</h2>
                 <p>
-                  An independent Maxwell formulation checks the candidate. A
-                  small numerical residual alone is not physical validation.
+                  Compare the Fourier solution with a separate real-space
+                  calculation. A stable target can hide changes in other orders.
                 </p>
                 <button class="button verify" id="validate">
                   Verify current design <span>↗</span>
                 </button>
               </div>
               <div class="verification-evidence" id="validation-evidence">
-                <div class="evidence-state">
+                <div class="evidence-state" role="status">
                   <span class="evidence-icon">◇</span>
                   <div>
                     <strong>No independent check yet</strong>
@@ -355,7 +355,7 @@
                     <dd id="ind-efficiency">—</dd>
                   </div>
                   <div>
-                    <dt>Refined-solver disagreement</dt>
+                    <dt>Target disagreement</dt>
                     <dd id="ind-difference">—</dd>
                   </div>
                   <div>
@@ -363,6 +363,7 @@
                     <dd id="feature-check">—</dd>
                   </div>
                 </dl>
+                <ul id="power-checks" aria-label="Limiting power changes" hidden></ul>
                 <p id="validation-note" class="validation-note">
                   The studio distinguishes surrogate predictions, forward
                   solves, and independent verification.

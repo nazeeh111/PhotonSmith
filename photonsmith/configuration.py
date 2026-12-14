@@ -8,15 +8,60 @@ DESIGN_KEYS = {'params', 'wavelength', 'target_order', 'material_index', 'min_fe
                'min_lateral_bar_gap', 'period', 'layer_height', 'harmonics', 'independent', 'convention'}
 
 
+REPORT_SCHEMA = "photonsmith-validation-v2"
+REPORT_INPUTS = DESIGN_KEYS - {"min_lateral_bar_gap", "convention"}
+
+
+def _report_inputs(report):
+    config = report.get("configuration")
+    if not isinstance(config, dict):
+        raise ValueError("Validation report lacks configuration. Restore the complete result.")
+    missing = sorted(key for key in REPORT_INPUTS if config.get(key) is None)
+    if missing:
+        raise ValueError("Incomplete validation report. Restore " + ", ".join(missing)
+                         + " from the original configuration.")
+    if not config.keys() <= DESIGN_KEYS:
+        raise ValueError("Unexpected validation configuration fields.")
+    parse_fine(config)
+    order = parse_harmonics(config, minimum=7)
+    if report.get("final_harmonics", order) != order:
+        raise ValueError("Validation report has inconsistent terminal harmonics.")
+    return config
+
+
+def _attached(body):
+    report = body.get("validation")
+    return isinstance(report, dict) and report.get("schema") == REPORT_SCHEMA
+
+
 def configuration_body(body):
     if not isinstance(body, dict):
         raise ValueError('Expected a JSON configuration object.')
+    if body.get("schema") == REPORT_SCHEMA:
+        _report_inputs(body)
     if 'configuration' in body:
         if DESIGN_KEYS.intersection(body):
             raise ValueError('Put scientific inputs in configuration or at the top level, not both.')
         body = body['configuration']
         if not isinstance(body, dict):
             raise ValueError('configuration must be a JSON object.')
+    if _attached(body):
+        # Earlier HTTP optimizations recorded the grid only in the attached
+        # validation. Its Fourier order can differ from that of the field.
+        validated = _report_inputs(body["validation"])
+        for key in sorted(REPORT_INPUTS - {"harmonics", "independent"}):
+            if body.get(key) != validated[key]:
+                raise ValueError(f"Saved field and attached validation disagree on {key}.")
+        if "independent" in body and body["independent"] != validated["independent"]:
+            raise ValueError("Saved field and attached validation disagree on independent grid.")
+        body = {**body, "independent": validated["independent"]}
+    if "primary_efficiency" in body and "spectral_convergence" in body and "params" not in body:
+        raise ValueError("This older validation report lacks a design. Use the original configuration.")
+    if ("forward_evaluations" in body and "history" in body
+            and (not {"params", "material_index"} <= body.keys()
+                 or not {"min_feature", "min_lateral_bar_gap"}.intersection(body))):
+        raise ValueError("This search result lacks physical inputs. Restore the original material_index "
+                         "and min_feature or optimize again from the original configuration.")
     if 'convention' in body and body['convention'] != CONVENTION:
         raise ValueError('Only exp(-i omega t), +z incident, E_perp is supported.')
     return body
@@ -70,10 +115,18 @@ def parse_harmonics(body, default=9, minimum=1):
     return value
 
 
+def validation_harmonics(body, minimum=1):
+    raw = configuration_body(body)
+    if _attached(raw):
+        raw = raw["validation"]["configuration"]
+    return parse_harmonics(raw, default=13, minimum=minimum)
+
+
 def parse_fine(body, fine=False):
-    grid = configuration_body(body).get('independent')
-    if grid is None:
+    raw = configuration_body(body)
+    if "independent" not in raw:
         return fine
+    grid = raw["independent"]
     if not isinstance(grid, dict) or set(grid) != {'nx', 'steps_per_layer'} or any(type(v) is not int for v in grid.values()):
         raise ValueError('independent must specify integer nx and steps_per_layer.')
     if grid == {'nx': 128, 'steps_per_layer': 60}:

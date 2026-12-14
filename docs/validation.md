@@ -23,3 +23,61 @@ Checked 25 October 2026. All numbers below refer to saved artifacts in this chec
 | External foundations and licensing | Research and license docs cite Ceviche, Meep, NeuralOperator and JMLR2023. Optional Ceviche/Meep scripts compile and expose CLI help, but were not executed against those unavailable packages. Meep remains separate and unbundled. The runtime requires no paid service or API credentials. |
 
 This supports the implemented 2D directional-grating scope. Arbitrary target spectra, wavelength splitting, waveguide conversion, 3D devices, measured dispersive materials and fabrication remain extensions, not delivered claims.
+
+## Which channel limits agreement?
+
+`validate` now applies the original power tolerances to **each**
+propagating transmitted order, each reflected order, total transmission
+and total reflection. This extends the earlier target-only power checks.
+The [Meep diffraction example](https://meep.readthedocs.io/en/latest/Python_Tutorials/Mode_Decomposition/#diffraction-spectrum-of-a-binary-grating)
+illustrates why individual orders matter alongside power balance.
+The [Meep resolution guidance](https://meep.readthedocs.io/en/latest/FAQ/#checking-convergence)
+and [S4 Fourier-modal tutorial](https://web.stanford.edu/group/fan/S4/tutorial.html)
+describe different sources of discretization error. No Meep or S4 run
+is claimed here.
+
+A reproducible regression input from a seeded exploratory search is
+
+```json
+{
+  "params": [0.7441516905310592, 0.36143157836917644, 0.3498751435927992,
+             0.635493454955976, 0.9920549361084013, 0.8652034006969491],
+  "wavelength": 1.4096688908223178,
+  "material_index": 2.1485992540113905,
+  "target_order": 0,
+  "harmonics": 9
+}
+```
+
+Run `photonsmith validate --config case.json --output case-check.json`.
+The T[0] range over M5, M7 and M9 is **0.1732 percentage points**.
+T[−1] changes from 20.5724% to 21.0954%, a range of **0.5231 points**.
+The target check passes, yet the overall decision is **review**.
+This example illustrates a failure mechanism. It gives no estimate of
+how often other designs will fail.
+
+| Check | Quantities compared | Largest difference here | Strict limit |
+|---|---|---:|---:|
+| Fourier | Range over last three harmonic orders | 0.5231 pp | 0.30 pp |
+| Grid | Last two finite-difference meshes | 0.3636 pp | 0.50 pp |
+| Cross-solver | Finest mesh and final Fourier order | 0.4670 pp | 1.50 pp |
+
+The solver records powers as fractions. Each `power_checks` item gives
+the limiting observable, resolutions, individual values, largest change,
+strict tolerance and decision. `T` means transmitted and `R` reflected
+power. The check also guards power in finest-grid orders outside the
+continuum labels. Algebraic admission, balance and optional fine-grid
+complex field agreement remain required. The fine field comes from the
+same terminal Fourier solve as the reported powers.
+
+The prior target-specific fields (`efficiency_absolute_difference`,
+`spectral_last_delta` and `grid_last_delta`) keep their meanings.
+`target_power_passed` only covers those three comparisons. Use
+`passed` for the complete check. The archived sample reports and
+screenshots retain their original target-only scope. In the Studio,
+choose **Verify current design** to run the new checks.
+
+If a channel changes too much, inspect its sampled powers and try a
+larger final Fourier order or the fine grid, keeping the same physical
+inputs. A repeated failure belongs with the result. Neither agreement
+nor energy conservation establishes physical fabrication performance.

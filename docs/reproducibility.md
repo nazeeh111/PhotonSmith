@@ -71,7 +71,7 @@ The simulation CLI also reads actual studio JSON exports through their `configur
 python -m unittest discover -s tests -v
 python scripts/check_artifacts.py
 python -m build
-python -m pip install --force-reinstall dist/photonsmith-0.1.0-py3-none-any.whl
+python -m pip install --force-reinstall dist/photonsmith-0.1.1.dev0-py3-none-any.whl
 python tests/package_smoke.py
 ```
 
@@ -79,7 +79,27 @@ The package smoke test launches isolated Python processes from a temporary direc
 
 With an already running studio, `python tests/http_smoke.py --output work/http-qa.json` runs only the HTTP checks.
 
-`python scripts/check_artifacts.py --refresh-manifests` first recomputes held-out metrics and accepted-design physical responses, then updates dataset/evidence and source hashes. Refresh hashes after intentional scientific changes; never use a hash refresh as a substitute for physical validation.
+`python scripts/check_artifacts.py --check-sources` recomputes held-out
+metrics and recorded design responses, then verifies the files listed in
+`docs/source-manifest.json`. The source digest covers the retained paths
+only. `--refresh-manifests` is for intentional source or evidence changes
+after review. It recomputes the scientific checks before replacing the
+hash lists. A refreshed digest alone cannot validate a physical claim.
+
+### Moving between commands
+
+New optimizer and simulation results retain physical inputs at the top
+level. Validation writes a nested `configuration`, accepted directly
+by the CLI. `source_configuration_sha256` identifies the bytes read by
+each command. A new simulation after validation uses the refined basis.
+A new optimization starts a fresh search and can choose another geometry.
+
+Older search results may lack a refractive index or minimum feature.
+Recover these from the input used for the run, then restore those
+fields beside the selected parameters. Older validation summaries may
+lack the entire geometry. Supply the original design in that case.
+The CLI refuses these incomplete result shapes before starting a solve.
+
 
 ## External solvers
 

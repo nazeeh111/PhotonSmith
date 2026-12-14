@@ -1,6 +1,7 @@
 """Check recorded evidence against data, trained weights and fresh Maxwell solves."""
 
 import argparse
+from datetime import date
 import hashlib
 import json
 import os
@@ -20,7 +21,10 @@ def digest(path):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check-sources", action="store_true",
+                      help="Verify the recorded source and documentation files after numerical checks")
+    mode.add_argument(
         "--refresh-manifests",
         action="store_true",
         help="Refresh hashes only after semantic checks pass",
@@ -67,7 +71,7 @@ def main():
         sample = json.loads((exp / name).read_text())
         validation = sample["validation"]
         assert validation["passed"], name
-        r = solve(sample["params"], sample["wavelength"], 13)
+        r = solve(sample["params"], sample["wavelength"], 13, material_index=sample["material_index"])
         index = np.flatnonzero(r["orders"] == sample["target_order"])[0]
         assert abs(r["T"][index] - validation["primary_efficiency"]) < 1e-8, name
     artifact_files = sorted(
@@ -103,7 +107,7 @@ def main():
         (ROOT / "docs/source-manifest.json").write_text(
             json.dumps(
                 {
-                    "checked": "2026-10-25",
+                    "checked": date.today().isoformat(),
                     "scope": "Public source and retained evidence, excluding environments, build outputs, caches and live logs",
                     "sha256": {str(p.relative_to(ROOT)): digest(p) for p in sorted(files)},
                 },
@@ -111,6 +115,13 @@ def main():
             )
             + "\n"
         )
+    if a.check_sources:
+        sources = json.loads((ROOT / "docs/source-manifest.json").read_text())["sha256"]
+        changed = [name for name, expected in sources.items()
+                   if not (ROOT / name).is_file() or digest(ROOT / name) != expected]
+        if changed:
+            raise SystemExit("Source snapshot mismatch: " + ", ".join(changed))
+
     print(
         json.dumps(
             {
@@ -119,6 +130,7 @@ def main():
                 "recomputed_metrics": actual,
                 "accepted_designs": 4,
                 "artifacts_hashed": len(artifact_files),
+                **({"source_paths_verified": len(sources)} if a.check_sources else {}),
             },
             indent=2,
         )

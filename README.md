@@ -31,6 +31,26 @@ value, gradient = objective_gradient(harmonics=9, layer_height=1.0, backend="sta
 
 The stable adapter covers the existing three-bar model with 1–15 harmonics; it explicitly refuses `fields=True`. A small residual and balanced power do not prove Fourier-order convergence or measured-device accuracy. `design.optimize(..., backend="stable")` is available for local Python use. For a command-line search, choose it explicitly with `photonsmith optimize --backend stable --method adjoint --output result.json`. Omit `--backend` for the legacy default. Studio, HTTP, and CLI simulation and validation keep the gated legacy primary solver. Simulation and fine validation use interior fields. The optimization result records the selected order’s efficiency and search history.
 
+## Reopen a design and find the limiting order
+
+```sh
+photonsmith optimize --method adjoint --iterations 3 --output chosen.json
+photonsmith validate --config chosen.json --final-harmonics 13 --output checked.json
+photonsmith simulate --config checked.json --output reopened.json
+```
+
+Choose fresh paths. A validation report now carries the design, material,
+requested feature size, order and grid that produced it. Replay uses those
+settings. `--final-harmonics` explicitly changes the validation basis, useful
+after a coarse search. The report records the original file's SHA-256.
+
+**A stable target can conceal an unstable neighboring order.** Validation
+compares every propagating transmission and reflection order, plus both
+totals. The terminal and Studio show which quantity changed most. Review
+`failed_checks` before relying on `passed`. A completed check can fail
+its thresholds and still save a useful report.
+[Inspect the measured counterexample and limits](docs/validation.md#which-channel-limits-agreement).
+
 ## Sample Fourier-order agreement from the terminal
 
 ```sh
@@ -100,9 +120,9 @@ Runtime dependencies are **NumPy and SciPy**. PyTorch is optional for retraining
 
 ## Inside the studio
 
-![The current PhotonSmith Studio showing the simulated refined 1550 nm design](docs/studio-0.1.1-dev.png)
+![The recorded PhotonSmith Studio showing the simulated refined 1550 nm design](docs/studio-0.1.1-dev.png)
 
-[Phone view and current capture details](docs/current-captures.md) · [Historical 0.1.0 studio image](docs/studio.png) · [Reproduce the study](docs/reproducibility.md)
+[Phone view and capture details](docs/current-captures.md) · [Historical 0.1.0 studio image](docs/studio.png) · [Reproduce the study](docs/reproducibility.md)
 
 
 
@@ -250,7 +270,13 @@ explicitly. This does not promise durability through power loss.
 
 For validation, `independent: {"nx":128,"steps_per_layer":60}` selects the existing
 fine endpoint and complex-field comparison; 96/45 selects the ordinary endpoint.
-Other endpoint grids are refused. `--fine` agrees with 128/60 and refuses a
+Both HTTP simulation and optimization preserve the requested grid in the saved
+result. Validating a saved HTTP optimization uses its attached terminal order,
+including M13 when the field was simulated at the default M9. For earlier
+optimizations with a grid only in the attached validation, the CLI recovers it
+after checking that both designs agree. Incomplete `photonsmith-validation-v2`
+reports are refused. Provide the complete original record or a separate bare
+configuration to request defaults intentionally. Other endpoint grids are refused. `--fine` agrees with 128/60 and refuses a
 conflicting 96/45 request. Command-specific flags appear only on their own CLI
 subcommand, so an irrelevant flag cannot silently do nothing. Thresholds remain
 engineering checks for this finite numerical study, not physical error bounds.

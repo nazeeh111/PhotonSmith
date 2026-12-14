@@ -3,7 +3,7 @@
 from time import perf_counter
 import numpy as np
 from scipy.optimize import minimize
-from .physics import DEFAULT_PARAMS, solve, objective_gradient, validate_params
+from .physics import DEFAULTS, DEFAULT_PARAMS, solve, objective_gradient, validate_params
 from .quality import require_finite, admission_metadata
 
 
@@ -150,6 +150,10 @@ def optimize(
         )
     return dict(
         params=best.tolist(),
+        material_index=float(material_index),
+        min_feature=float(min_feature),
+        period=DEFAULTS["period"],
+        layer_height=DEFAULTS["layer_height"],
         wavelength=float(wavelength),
         target_order=int(target_order),
         method=method,

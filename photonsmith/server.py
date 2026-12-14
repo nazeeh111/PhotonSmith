@@ -13,7 +13,7 @@ from .surrogate import Surrogate
 from .design import optimize
 from .reporting import public_simulation, validate_design
 from .resources import asset_root
-from .configuration import parse_config, parse_harmonics, parse_fine
+from .configuration import configuration_body, parse_config, parse_harmonics, parse_fine, validation_harmonics
 
 ROOT = asset_root()
 LOCK = threading.Lock()
@@ -99,10 +99,12 @@ class Handler(BaseHTTPRequestHandler):
             if size <= 0 or size > 16384:
                 raise ValueError("Expected a JSON configuration smaller than 16 KiB.")
             body = json.loads(self.rfile.read(size))
-            cfg = parse_config(body)
-            simulation_harmonics = parse_harmonics(body)
-            search_harmonics = parse_harmonics(body, default=5)
-            validation = (dict(harmonics=parse_harmonics(body, default=13, minimum=7), fine=parse_fine(body))
+            raw = configuration_body(body)
+            cfg = parse_config(raw)
+            simulation_harmonics = parse_harmonics(raw)
+            search_harmonics = parse_harmonics(raw, default=5)
+            fine = parse_fine(raw)
+            validation = (dict(harmonics=validation_harmonics(raw, minimum=7), fine=fine)
                           if self.path != '/api/simulate' else {})
             if not LOCK.acquire(blocking=False):
                 self.send_json(
@@ -112,8 +114,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 if self.path == "/api/validate":
-                    c = {k: v for k, v in cfg.items() if k != "min_feature"}
-                    result = validate_design(**c, **validation)
+                    result = validate_design(**cfg, **validation)
                 elif self.path == "/api/simulate":
                     result = public_simulation(**cfg, harmonics=simulation_harmonics)
                     if self.model is not None and cfg["material_index"] == 2.0:
@@ -145,11 +146,10 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             k: v
                             for k, v in search.items()
-                            if k not in ("efficiency", "params", "wavelength")
+                            if k not in ("efficiency", "params", "wavelength", "harmonics")
                         }
                     )
-                    c = {k: v for k, v in cfg.items() if k != "min_feature"}
-                    result["validation"] = validate_design(**c, **validation)
+                    result["validation"] = validate_design(**cfg, **validation)
                     if self.model is not None and cfg["material_index"] == 2.0:
                         result["prediction"] = {
                             "efficiency": float(
@@ -163,6 +163,10 @@ class Handler(BaseHTTPRequestHandler):
                     result["provenance"]["status"] = (
                         f"Final M{simulation_harmonics} simulation; independent validation attached. Search used M{search_harmonics}."
                     )
+                if self.path == "/api/optimize":
+                    result["independent"] = result["validation"]["configuration"]["independent"]
+                elif self.path == "/api/simulate" and "independent" in raw:
+                    result["independent"] = raw["independent"]
             finally:
                 LOCK.release()
             self.send_json(result)
