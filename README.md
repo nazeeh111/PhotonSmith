@@ -17,6 +17,27 @@ The figure uses the **stored M9 Maxwell field and spectrum** of the refined 1550
 
 At M13, the included geometry directs **93.58595%** of incident power into order +1. The separately assembled real-space Maxwell solver gives **93.58045%** with **0.6502%** relative complex-field difference. [Read the complete check and its criteria](experiments/designs/interactive-refined-validation.json). The spectrum above and these finer validation values remain separate resolutions of the same model.
 
+**Try it (Python 3.12 or 3.13, CPU only, no account):**
+
+```sh
+git clone https://github.com/nazeeh111/PhotonSmith.git
+cd PhotonSmith
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+photonsmith
+```
+
+Open **http://127.0.0.1:8765** to edit the grating in the Studio. To recheck the included 1550 nm design from the terminal instead:
+
+```sh
+mkdir -p work
+photonsmith validate --fine --config experiments/designs/1550nm-refined-config.json --output work/validation.json
+```
+
+The numbers above are simulated solver outputs for a lossless 2D model. No device has been fabricated or measured. Other install options are under [Quick start](#quick-start).
+
+
 ## Numerical admission and experimental stable backend
 
 Every reported forward solve is screened for finite values, relative boundary residual at most `1e-8`, and lossless power-balance error at most `1e-7`. An ill-conditioning warning, failed screen, nonfinite field or gradient, or failed adjoint residual raises `NumericalRefusal`; the local HTTP API reports `numerical-refusal` with status 422, and the CLI exits 2 without publishing a numerical result. Optimizers do not turn a refused evaluation into an improved design. These thresholds are engineering checks, not guarantees of solution accuracy, Fourier-order convergence, physical-model validity or fabrication readiness.
